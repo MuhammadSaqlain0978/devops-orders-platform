@@ -1,0 +1,6 @@
+Django==5.2.8
+PyMySQL==1.1.2
+# Required by PyMySQL for MySQL 8 caching_sha2_password authentication
+cryptography==46.0.3
+gunicorn==23.0.0
+boto3==1.40.70

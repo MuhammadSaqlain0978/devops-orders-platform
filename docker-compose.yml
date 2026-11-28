@@ -1,0 +1,70 @@
+# Local stack: MySQL + orders-api + notify-svc.
+# Credentials come from a local, git-ignored .env file (copy .env.example -> .env).
+name: orders-platform
+
+x-hardening: &hardening
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: orders
+      MYSQL_USER: ${DB_USER:-orders}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Not published to the host on purpose - only reachable on the compose network.
+
+  # One-off job: creates the schema and loads sample data (on EKS, scripts/deploy.sh runs the same command).
+  orders-migrate:
+    <<: *hardening
+    build: ./apps/orders-api
+    image: orders-api:local
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    environment: &orders-env
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: orders
+      DB_USER: ${DB_USER:-orders}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-dev-only}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  orders-api:
+    <<: *hardening
+    image: orders-api:local
+    environment: *orders-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      orders-migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 25s
+    restart: unless-stopped
+
+  notify-svc:
+    <<: *hardening
+    build: ./apps/notify-svc
+    image: notify-svc:local
+    environment:
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
