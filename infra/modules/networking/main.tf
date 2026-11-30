@@ -12,7 +12,7 @@ module "vpc" {
   database_subnets = [for i, az in var.azs : cidrsubnet(var.vpc_cidr, 4, i + 8)]
 
   create_database_subnet_group       = true
-  create_database_subnet_route_table = true 
+  create_database_subnet_route_table = true
 
   enable_nat_gateway     = true
   single_nat_gateway     = var.single_nat_gateway
