@@ -44,7 +44,7 @@ module "ecr" {
   repository_image_tag_mutability = "IMMUTABLE"
   repository_image_scan_on_push   = true
   repository_force_delete         = false
-  create_repository_policy        = false 
+  create_repository_policy        = false
   attach_repository_policy        = false
 
   repository_lifecycle_policy = jsonencode({
@@ -97,7 +97,7 @@ resource "aws_iam_role_policy_attachment" "terraform_plan_readonly" {
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
-data "aws_iam_policy_document" "ecr_push_trust" { 
+data "aws_iam_policy_document" "ecr_push_trust" {
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
@@ -121,7 +121,7 @@ data "aws_iam_policy_document" "ecr_push" {
   statement {
     sid       = "EcrLogin"
     actions   = ["ecr:GetAuthorizationToken"]
-    resources = ["*"] 
+    resources = ["*"]
   }
 
   statement {

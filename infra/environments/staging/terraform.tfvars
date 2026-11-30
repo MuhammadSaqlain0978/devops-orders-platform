@@ -1,7 +1,7 @@
 environment = "staging"
 aws_region  = "us-east-1"
 
-github_repo     = "https://github.com/MuhammadSaqlain0978/devops-orders-platform" 
+github_repo     = "https://github.com/MuhammadSaqlain0978/devops-orders-platform"
 domain_name     = "staging.orders-platform.com"
 route53_zone_id = "Z0000000000000000000"
 
