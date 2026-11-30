@@ -1,0 +1,30 @@
+# Local testing on minikube (not used on EKS)
+
+image:
+  registry: orders-platform
+  tag: dev
+
+awsRegion: us-east-1
+
+ordersApi:
+  replicas: 1
+  nodePort: 30080
+  dbHost: mysql.local-db.svc.cluster.local # MySQL started in the local-db namespace (README command)
+  dbName: orders
+  dbSecretArn: "" # no Secrets Manager locally; the password comes from the orders-db-local Secret
+  logLevel: INFO
+  gunicornWorkers: "2"
+  resources:
+    cpuRequest: 100m
+    memoryRequest: 192Mi
+    cpuLimit: 500m
+    memoryLimit: 384Mi
+
+notifySvc:
+  replicas: 1
+  nodePort: 30081
+  resources:
+    cpuRequest: 50m
+    memoryRequest: 64Mi
+    cpuLimit: 250m
+    memoryLimit: 128Mi

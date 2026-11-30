@@ -1,0 +1,28 @@
+image:
+  registry: "123456789012.dkr.ecr.us-east-1.amazonaws.com/orders-platform"
+  tag: "" # immutable git SHA - set by the pipeline
+
+awsRegion: us-east-1
+
+ordersApi:
+  replicas: 3
+  nodePort: 30080
+  dbHost: ""
+  dbName: orders
+  dbSecretArn: ""
+  logLevel: INFO
+  gunicornWorkers: "3"
+  resources:
+    cpuRequest: 250m
+    memoryRequest: 256Mi
+    cpuLimit: "1"
+    memoryLimit: 512Mi
+
+notifySvc:
+  replicas: 3
+  nodePort: 30081
+  resources:
+    cpuRequest: 50m
+    memoryRequest: 64Mi
+    cpuLimit: 250m
+    memoryLimit: 128Mi

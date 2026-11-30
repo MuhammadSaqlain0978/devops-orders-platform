@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notify-svc
+  labels:
+    app: notify-svc
+spec:
+  replicas: {{ .Values.notifySvc.replicas }}
+  selector:
+    matchLabels:
+      app: notify-svc
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: notify-svc
+    spec:
+      serviceAccountName: notify-svc
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20 # will run preStop hook to sleep 5s
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: notify-svc
+          image: "{{ .Values.image.registry }}/notify-svc:{{ required "image.tag is required" .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+          resources:
+            requests:
+              cpu: {{ .Values.notifySvc.resources.cpuRequest }}
+              memory: {{ .Values.notifySvc.resources.memoryRequest }}
+            limits:
+              cpu: {{ .Values.notifySvc.resources.cpuLimit }}
+              memory: {{ .Values.notifySvc.resources.memoryLimit }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

@@ -1,0 +1,124 @@
+# Main branch pipeline:
+# test -> build & push (tag = git SHA) -> deploy staging -> smoke test
+#      -> manual approval (GitHub Environment "production") -> deploy same images -> verify.
+name: main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci-checks.yml
+
+  build-push:
+    name: build & push images
+    needs: checks
+    # Skipped (instead of failing) until the AWS setup from the README is done.
+    if: vars.ECR_PUSH_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        app: [orders-api, notify-svc]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.ECR_PUSH_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push ${{ matrix.app }}:${{ env.IMAGE_TAG }}
+        env:
+          REPO: orders-platform/${{ matrix.app }}
+          IMAGE: ${{ vars.ECR_REGISTRY }}/orders-platform/${{ matrix.app }}:${{ env.IMAGE_TAG }}
+        run: |
+          # Tags are immutable in ECR: if this commit was already pushed (re-run), reuse it.
+          if aws ecr describe-images --repository-name "$REPO" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
+            echo "$IMAGE already exists - skipping build"
+            exit 0
+          fi
+          docker build -t "$IMAGE" apps/${{ matrix.app }}
+          docker push "$IMAGE"
+
+  deploy-staging:
+    name: deploy to staging
+    needs: build-push
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.APP_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+      ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+      DB_HOST: ${{ vars.DB_HOST }}
+      DB_SECRET_ARN: ${{ vars.DB_SECRET_ARN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }} # staging-only role
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Deploy (helm --atomic rolls back automatically if the rollout fails)
+        run: scripts/deploy.sh staging "$IMAGE_TAG"
+      - name: Smoke tests
+        id: smoke
+        run: scripts/smoke-test.sh "${{ vars.APP_URL }}"
+        
+      - name: Roll back on failed smoke tests
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: scripts/rollback.sh
+
+  deploy-production:
+    name: deploy to production
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+      ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+      DB_HOST: ${{ vars.DB_HOST }}
+      DB_SECRET_ARN: ${{ vars.DB_SECRET_ARN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }} # production-only role
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Deploy the same image tag that passed staging
+        run: scripts/deploy.sh production "$IMAGE_TAG"
+      - name: Verify production health
+        id: smoke
+        run: scripts/smoke-test.sh "${{ vars.APP_URL }}"
+      - name: Roll back on failed verification
+        if: failure() && steps.smoke.outcome == 'failure'
+        run: scripts/rollback.sh

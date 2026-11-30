@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orders-api-config
+data:
+  DB_HOST: {{ .Values.ordersApi.dbHost | quote }}
+  DB_PORT: "3306"
+  DB_NAME: {{ .Values.ordersApi.dbName | quote }}
+  DB_SECRET_ARN: {{ .Values.ordersApi.dbSecretArn | quote }}
+  AWS_REGION: {{ .Values.awsRegion | quote }}
+  LOG_LEVEL: {{ .Values.ordersApi.logLevel | quote }}
+  GUNICORN_WORKERS: {{ .Values.ordersApi.gunicornWorkers | quote }}

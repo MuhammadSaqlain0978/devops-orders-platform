@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-api
+  labels:
+    app: orders-api
+spec:
+  replicas: {{ .Values.ordersApi.replicas }}
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: orders-api
+  # Rolling update: start one new pod, wait until it is Ready, then stop an old one.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: orders-api
+      annotations:
+        # Restart pods when the ConfigMap changes.
+        checksum/config: {{ include (print $.Template.BasePath "/orders-api-configmap.yml") . | sha256sum }}
+    spec:
+      serviceAccountName: orders-api
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: orders-api
+          image: "{{ .Values.image.registry }}/orders-api:{{ required "image.tag is required" .Values.image.tag }}"
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: orders-api-config
+          env:
+            # Local clusters only: on EKS this Secret doesn't exist (optional: true) and the
+            # password is read from Secrets Manager instead.
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: orders-db-local
+                  key: password
+                  optional: true
+          resources:
+            requests:
+              cpu: {{ .Values.ordersApi.resources.cpuRequest }}
+              memory: {{ .Values.ordersApi.resources.memoryRequest }}
+            limits:
+              cpu: {{ .Values.ordersApi.resources.cpuLimit }}
+              memory: {{ .Values.ordersApi.resources.memoryLimit }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          lifecycle:
+            # Give kube-proxy time to drop the pod from endpoints before SIGTERM.
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
